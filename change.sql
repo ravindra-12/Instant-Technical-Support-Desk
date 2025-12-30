@@ -1,0 +1,2 @@
+ALTER TABLE `users` ADD `agent_mob_no` VARCHAR(255) NULL DEFAULT NULL AFTER `phone`, ADD `landmark` VARCHAR(255) NULL DEFAULT NULL AFTER `agent_mob_no`, ADD `address` VARCHAR(255) NULL DEFAULT NULL AFTER `landmark`;
+

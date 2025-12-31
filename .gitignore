@@ -17,4 +17,5 @@ yarn-error.log
 /.fleet
 /.idea
 /.vscode
-
+api-docs
+/storage/api-docs/api-docs.json

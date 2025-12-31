@@ -166,79 +166,103 @@ class AdminAssignmentController extends Controller
      *     @OA\Response(response=422, description="Validation failed")
      * )
      */
+    
+
     public function reassignTicket(Request $request, Ticket $ticket): JsonResponse
-    {
-        try {
-            $user = $request->user();
+{
+    try {
+        $user = $request->user();
 
-            // Check if user is admin
-            if (!$user->isAdmin()) {
+        // ✅ Admin check
+        if (!$user->isAdmin()) {
+            return response()->json([
+                'message' => 'Forbidden: Only admins can reassign tickets',
+            ], 403);
+        }
+
+        // ✅ Validation (nullable fields)
+        $validated = $request->validate([
+            'engineer_id' => 'nullable|integer|exists:users,id',
+            'delivery_manager_id' => 'nullable|integer|exists:users,id',
+        ]);
+
+        // ✅ Ensure at least one field is provided
+        if (
+            empty($validated['engineer_id'] ?? null) &&
+            empty($validated['delivery_manager_id'] ?? null)
+        ) {
+            return response()->json([
+                'message' => 'At least one assignment must be provided',
+            ], 400);
+        }
+
+        $updateData = [];
+
+        // 🔁 Engineer reassignment
+        if (!empty($validated['engineer_id'])) {
+            $engineer = User::find($validated['engineer_id']);
+
+            if (!$engineer || !$engineer->isEngineer()) {
                 return response()->json([
-                    'message' => 'Forbidden: Only admins can reassign tickets',
-                ], 403);
-            }
-
-            // Validate input
-            $validated = $request->validate([
-                'engineer_id' => 'nullable|integer|exists:users,id',
-                'delivery_manager_id' => 'nullable|integer|exists:users,id',
-            ]);
-
-            // Check if at least one field is provided
-            if (!$validated['engineer_id'] && !$validated['delivery_manager_id']) {
-                return response()->json([
-                    'message' => 'At least one assignment must be provided',
+                    'message' => 'Invalid assignment: Selected user is not an engineer',
+                    'user_id' => $validated['engineer_id'],
                 ], 400);
             }
 
-            $updateData = [];
-
-            // Validate and update engineer
-            if ($validated['engineer_id']) {
-                $engineer = User::findOrFail($validated['engineer_id']);
-                if (!$engineer->isEngineer()) {
-                    return response()->json([
-                        'message' => 'Invalid assignment: Selected user is not an engineer',
-                        'user_id' => $engineer->id,
-                        'role' => $engineer->role,
-                    ], 400);
-                }
+            // Skip if same engineer
+            if ($ticket->assigned_engineer_id !== $engineer->id) {
                 $updateData['assigned_engineer_id'] = $engineer->id;
             }
+        }
 
-            // Validate and update delivery manager
-            if ($validated['delivery_manager_id']) {
-                $deliveryManager = User::findOrFail($validated['delivery_manager_id']);
-                if (!$deliveryManager->isDeliveryManager()) {
-                    return response()->json([
-                        'message' => 'Invalid assignment: Selected user is not a delivery manager',
-                        'user_id' => $deliveryManager->id,
-                        'role' => $deliveryManager->role,
-                    ], 400);
-                }
-                $updateData['delivery_manager_id'] = $deliveryManager->id;
+        // 🔁 Delivery manager reassignment
+        if (!empty($validated['delivery_manager_id'])) {
+            $manager = User::find($validated['delivery_manager_id']);
+
+            if (!$manager || !$manager->isDeliveryManager()) {
+                return response()->json([
+                    'message' => 'Invalid assignment: Selected user is not a delivery manager',
+                    'user_id' => $validated['delivery_manager_id'],
+                ], 400);
             }
 
-            $ticket->update($updateData);
-            $ticket->load(['assignedEngineer', 'deliveryManager', 'client']);
+            // Skip if same manager
+            if ($ticket->delivery_manager_id !== $manager->id) {
+                $updateData['delivery_manager_id'] = $manager->id;
+            }
+        }
 
+        // ✅ Nothing changed
+        if (empty($updateData)) {
             return response()->json([
-                'message' => 'Ticket reassigned successfully',
-                'ticket' => $ticket,
-                'updated_fields' => array_keys($updateData),
-            ], 200);
-        } catch (\Illuminate\Validation\ValidationException $e) {
-            return response()->json([
-                'message' => 'Validation failed',
-                'errors' => $e->errors(),
-            ], 422);
-        } catch (\Exception $e) {
-            return response()->json([
-                'message' => 'Failed to reassign ticket',
-                'error' => $e->getMessage(),
+                'message' => 'No changes detected. Ticket already assigned to these users.',
             ], 400);
         }
+
+        // ✅ Update ticket
+        $ticket->update($updateData);
+
+        $ticket->load(['assignedEngineer', 'deliveryManager', 'client']);
+
+        return response()->json([
+            'message' => 'Ticket reassigned successfully',
+            'updated_fields' => array_keys($updateData),
+            'ticket' => $ticket,
+        ], 200);
+
+    } catch (\Illuminate\Validation\ValidationException $e) {
+        return response()->json([
+            'message' => 'Validation failed',
+            'errors' => $e->errors(),
+        ], 422);
+    } catch (\Exception $e) {
+        return response()->json([
+            'message' => 'Failed to reassign ticket',
+            'error' => $e->getMessage(),
+        ], 400);
     }
+}
+
 
     /**
      * @OA\Post(
